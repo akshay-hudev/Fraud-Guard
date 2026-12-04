@@ -1,0 +1,41 @@
+[project]
+name = "fraudguard"
+version = "1.0.0"
+description = "Provider-level healthcare fraud scoring: research benchmark, training pipeline and FastAPI service"
+requires-python = ">=3.12"
+license = { file = "LICENSE" }
+
+[tool.ruff]
+line-length = 120
+target-version = "py312"
+# research/ is the manuscript's frozen code path and is linted by its own history, not by this config.
+extend-exclude = ["research", "paper", "results", "web", "training/generate_dataset.py", "verify.py"]
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "I", "B", "UP", "S", "SIM", "RUF", "N", "C4", "PT", "ASYNC"]
+ignore = [
+    "N803", "N806",  # X, B, C, P, G follow the usual matrix / feature-group notation
+    "RUF001",        # en dashes in user-facing strings are intentional
+]
+
+[tool.ruff.lint.per-file-ignores]
+"tests/**" = ["S101", "S105", "S106"]
+"fraudguard/training.py" = ["S603", "S607"]  # git rev-parse / status with fixed arguments
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-q --strict-markers"
+markers = ["slow: trains a small model end to end"]
+filterwarnings = ["error::DeprecationWarning:fraudguard.*", "error::DeprecationWarning:backend.*"]
+
+[tool.mypy]
+python_version = "3.12"
+files = ["fraudguard", "backend"]
+strict = true
+ignore_missing_imports = true
+disallow_any_generics = false
+warn_return_any = false
+
+[[tool.mypy.overrides]]
+module = ["research.*"]
+follow_imports = "skip"

@@ -76,7 +76,7 @@ export default function BatchPage() {
           <a className="text-primary underline underline-offset-2" href={SAMPLE_HOLDOUT} download>
             sample file
           </a>{" "}
-          is one six-month window of a held-out synthetic world (about 290 providers).
+          is one six-month window of a held-out synthetic world (295 providers).
         </p>
       </header>
       <CsvDrop onFile={upload} disabled={busy} label="Upload a provider CSV to score" />

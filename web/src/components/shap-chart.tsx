@@ -34,11 +34,11 @@ export function ShapChart({ contributions, baseValue, outputValue }: { contribut
           <span className="inline-block size-3 rounded-sm" style={{ background: RAISES }} aria-hidden /> Raises the score (+)
         </li>
         <li className="flex items-center gap-2">
-          <span className="inline-block size-3 rounded-sm" style={{ background: LOWERS }} aria-hidden /> Lowers the score (âˆ’)
+          <span className="inline-block size-3 rounded-sm" style={{ background: LOWERS }} aria-hidden /> Lowers the score (−)
         </li>
       </ul>
       <div className="overflow-x-auto">
-        <table className="w-full min-w-[34rem] text-sm">
+        <table className="w-full min-w-[28rem] text-sm">
           <caption className="sr-only">SHAP contribution of each feature to this provider&apos;s score, in log-odds</caption>
           <thead className="text-muted-foreground text-xs">
             <tr className="border-b">
@@ -65,7 +65,7 @@ export function ShapChart({ contributions, baseValue, outputValue }: { contribut
                 <td className="py-1.5 pr-3 text-right font-mono tabular-nums">{fmtValue(c.value)}</td>
                 <td className="py-1.5">{bar(c.shap)}</td>
                 <td className="py-1.5 pl-3 text-right font-mono tabular-nums">
-                  {c.shap >= 0 ? "+" : "âˆ’"}
+                  {c.shap >= 0 ? "+" : "−"}
                   {Math.abs(c.shap).toFixed(3)}
                 </td>
               </tr>
@@ -78,7 +78,7 @@ export function ShapChart({ contributions, baseValue, outputValue }: { contribut
                 <td />
                 <td className="py-1.5">{bar(restSum)}</td>
                 <td className="py-1.5 pl-3 text-right font-mono tabular-nums">
-                  {restSum >= 0 ? "+" : "âˆ’"}
+                  {restSum >= 0 ? "+" : "−"}
                   {Math.abs(restSum).toFixed(3)}
                 </td>
               </tr>

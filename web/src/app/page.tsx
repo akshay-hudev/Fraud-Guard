@@ -106,7 +106,7 @@ function ModelCardView({ card }: { card: ModelCard }) {
       <Card>
         <CardHeader>
           <CardTitle>Decision rule</CardTitle>
-          <CardDescription>{card.threshold_rule}.</CardDescription>
+          <CardDescription>The threshold {card.threshold_rule}.</CardDescription>
         </CardHeader>
         <CardContent className="flex flex-col gap-3 text-sm">
           <p>

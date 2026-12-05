@@ -2,89 +2,45 @@
 __pycache__/
 *.py[cod]
 *.egg-info/
-dist/
-build/
-.eggs/
-*.egg
 .venv/
-venv/
-env/
+.venv-research/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.coverage
+htmlcov/
 
-# Data (large files)
-training/data/raw/*.csv
-training/data/processed/*.npy
-training/data/processed/*.pt
-training/data/processed/*.pkl
-training/data/processed/*.png
-training/data/processed/*.jpg
-training/data/*.jsonl
+# Secrets
+.env
+.env.*
+!.env.example
 
-# Models
-training/models/baseline/*.pkl
-training/models/gnn/*.pt
-training/models/backups/
-models/backups/
-outputs/
+# Node / web
+node_modules/
+web/.next/
+web/out/
+web/next-env.d.ts
+*.tsbuildinfo
+.vercel/
 
-# Database - IMPORTANT: Exclude all DB files
-*.db
-*.sqlite
-*.sqlite3
-fraud_detection.db
-training/data/*.db
-training/data/*.sqlite
-training/data/*.sqlite3
-
-# Logs & Outputs (generated artifacts in training/)
-training/logs/
-training/outputs/
-*.log
-
-# Jupyter
-.ipynb_checkpoints/
-training/notebooks/.ipynb_checkpoints/
-
-# IDE
+# Editors / OS
 .idea/
 .vscode/
 *.swp
-*.swo
 .DS_Store
 
-# Env
-.env
-.env.local
-
-# Coverage
-.coverage
-
-# Binary/Image files
-*.png
-*.jpg
-*.jpeg
-*.gif
-*.pkl
-# Small trained runtime artifacts required by the deployed API.
-!models/baseline/*.pkl
-!data/processed/scaler.pkl
-!data/processed/label_encoders.pkl
-htmlcov/
-.pytest_cache/
-
-# Research pipeline
-.venv-research/
+# Research data that is downloaded, not redistributed
 data/external/
+data/rdpgl/
+data/rdpgl_download/
 results/**/predictions/
 results/**/cache/
 
-# HISS upload bundle (generated from the manuscript, class file and results/figures)
+# HISS upload bundle and private submission letters
 paper/hiss_submission/
 paper/hiss_submission.zip
-
-# Cover letter for the journal submission (not part of the public repository)
 paper/cover_letter_hiss.md
 paper/presubmission_enquiry_hiss.md
 
-# Group-fraud flags from finint/RDPGL (GPL-3.0): downloaded, not redistributed
-data/rdpgl/
-data/rdpgl_download/
+# Local training outputs other than the committed artifact versions
+models/**/*.tmp

@@ -2,8 +2,10 @@
 
 Every number, table and figure in `fraud_detection_paper.tex` is produced by this package and recorded under
 `results/`, with provenance (git commit, config hash, dataset hashes, library versions) in each run file.
-The legacy pipeline in `training/` serves the demo application only; its old outputs are archived in
-`archive/legacy_unverified/` and must not be cited.
+The legacy generator `training/generate_dataset.py` is kept only as the provenance of `data/raw` (used by
+`experiments/legacy_reanalysis.py`, which checks the files against `archive/legacy_unverified/logs/dataset_config.json`).
+The rest of the legacy pipeline and its outputs were removed from `main`; they are available at the tag
+`hiss-submission-v2` and must not be cited.
 
 ## Environment
 

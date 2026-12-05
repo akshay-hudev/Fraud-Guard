@@ -1,0 +1,15 @@
+# Serving image (no torch / PyG). scikit-learn must match the version recorded in the
+# artifact's metadata.json: pickled models are only guaranteed under the version that wrote them.
+fastapi==0.165.1
+uvicorn==0.55.0
+pydantic==2.14.4
+pydantic-settings==2.16.4
+python-multipart==0.0.34
+PyJWT==2.15.1
+prometheus-client==0.26.0
+numpy==2.5.5
+pandas==3.1.2
+scipy==1.18.1
+scikit-learn==1.9.1
+joblib==1.6.0
+shap==0.54.1

@@ -1,0 +1,580 @@
+{
+  "name": "provider-gbm",
+  "version": "1.0.0",
+  "created_utc": "2026-12-04T08:07:58+00:00",
+  "git_commit": "f0e5dd1d82959ef646499724bad89a25a2f6da4f",
+  "model_class": "sklearn.ensemble.HistGradientBoostingClassifier",
+  "hyperparameters": {
+    "learning_rate": 0.05,
+    "max_leaf_nodes": 15,
+    "min_samples_leaf": 20,
+    "l2_regularization": 1.0,
+    "max_iter": 300,
+    "random_state": 0
+  },
+  "selection": "grid of 16 settings, best validation average precision",
+  "features": [
+    {
+      "name": "log_n_claims",
+      "group": "P",
+      "label": "Claims (log)",
+      "description": "log(1 + claims filed by the provider in the window)",
+      "minimum": 0.0,
+      "maximum": 15.0
+    },
+    {
+      "name": "log_n_patients",
+      "group": "P",
+      "label": "Patients (log)",
+      "description": "log(1 + distinct patients billed)",
+      "minimum": 0.0,
+      "maximum": 15.0
+    },
+    {
+      "name": "claims_per_patient",
+      "group": "P",
+      "label": "Claims per patient",
+      "description": "Claims divided by distinct patients",
+      "minimum": 1.0,
+      "maximum": 1000.0
+    },
+    {
+      "name": "inpatient_share",
+      "group": "P",
+      "label": "Inpatient share",
+      "description": "Share of claims that are inpatient stays",
+      "minimum": 0.0,
+      "maximum": 1.0
+    },
+    {
+      "name": "mean_log_amount",
+      "group": "P",
+      "label": "Mean log amount",
+      "description": "Mean of log(claim amount)",
+      "minimum": 0.0,
+      "maximum": 20.0
+    },
+    {
+      "name": "std_log_amount",
+      "group": "P",
+      "label": "SD of log amount",
+      "description": "Standard deviation of log(claim amount); 0 for one claim",
+      "minimum": 0.0,
+      "maximum": 10.0
+    },
+    {
+      "name": "max_log_amount",
+      "group": "P",
+      "label": "Max log amount",
+      "description": "Largest log(claim amount)",
+      "minimum": 0.0,
+      "maximum": 20.0
+    },
+    {
+      "name": "amount_vs_specialty",
+      "group": "P",
+      "label": "Amount vs specialty",
+      "description": "Mean log amount minus the mean log amount of all claims of the same specialty in the window",
+      "minimum": -20.0,
+      "maximum": 20.0
+    },
+    {
+      "name": "mean_procedures",
+      "group": "P",
+      "label": "Procedures per claim",
+      "description": "Mean number of procedures per claim",
+      "minimum": 0.0,
+      "maximum": 100.0
+    },
+    {
+      "name": "patient_mean_claims",
+      "group": "P",
+      "label": "Patient utilisation",
+      "description": "Mean number of claims (with any provider) filed by the provider's patients in the window",
+      "minimum": 1.0,
+      "maximum": 1000.0
+    },
+    {
+      "name": "patient_mean_age",
+      "group": "P",
+      "label": "Patient mean age",
+      "description": "Mean age of the provider's patients",
+      "minimum": 0.0,
+      "maximum": 120.0
+    },
+    {
+      "name": "patient_mean_chronic",
+      "group": "P",
+      "label": "Patient chronic conditions",
+      "description": "Mean number of chronic conditions of the provider's patients",
+      "minimum": 0.0,
+      "maximum": 30.0
+    },
+    {
+      "name": "log_n_coproviders",
+      "group": "G",
+      "label": "Co-providers (log)",
+      "description": "log(1 + other providers that share at least one patient)",
+      "minimum": 0.0,
+      "maximum": 15.0
+    },
+    {
+      "name": "log_n_strong_coproviders",
+      "group": "G",
+      "label": "Strong co-providers (log)",
+      "description": "log(1 + other providers that share at least two patients)",
+      "minimum": 0.0,
+      "maximum": 15.0
+    },
+    {
+      "name": "max_jaccard",
+      "group": "G",
+      "label": "Max patient overlap",
+      "description": "Largest Jaccard overlap between this provider's patient set and another provider's",
+      "minimum": 0.0,
+      "maximum": 1.0
+    },
+    {
+      "name": "shared_patient_share",
+      "group": "G",
+      "label": "Shared-patient share",
+      "description": "Share of the provider's patients who also see another provider",
+      "minimum": 0.0,
+      "maximum": 1.0
+    },
+    {
+      "name": "mean_patient_degree",
+      "group": "G",
+      "label": "Providers per patient",
+      "description": "Mean number of distinct providers seen by the provider's patients",
+      "minimum": 1.0,
+      "maximum": 1000.0
+    }
+  ],
+  "threshold": 0.3883575644017949,
+  "threshold_rule": "maximises F1 on the validation split",
+  "output": "probability that the provider belongs to an active ring; SHAP values are in log-odds",
+  "training_data": {
+    "source": "synthetic: research/synth/generator.py (the paper's benchmark generator)",
+    "description": "72 synthetic worlds, each with 6,000 patients, 300 doctors and 40 hospitals over 4 audit windows of 6 months, with legitimate claims, isolated upcoding and 4 new rings per window of 4 doctors and 12 recruited patients. The public provider-labelled data used in the paper is not redistributed here, so the served model is trained on synthetic data only.",
+    "label": "provider is a member of a ring active in the audit window",
+    "unit": "provider x six-month audit window",
+    "regimes": [
+      {
+        "ring_claims_per_month": 4.0,
+        "ring_density": 0.1,
+        "ring_shift": 0.0
+      },
+      {
+        "ring_claims_per_month": 4.0,
+        "ring_density": 0.1,
+        "ring_shift": 1.0
+      },
+      {
+        "ring_claims_per_month": 4.0,
+        "ring_density": 0.5,
+        "ring_shift": 0.0
+      },
+      {
+        "ring_claims_per_month": 4.0,
+        "ring_density": 0.5,
+        "ring_shift": 1.0
+      },
+      {
+        "ring_claims_per_month": 4.0,
+        "ring_density": 0.9,
+        "ring_shift": 0.0
+      },
+      {
+        "ring_claims_per_month": 4.0,
+        "ring_density": 0.9,
+        "ring_shift": 1.0
+      },
+      {
+        "ring_claims_per_month": 8.0,
+        "ring_density": 0.1,
+        "ring_shift": 0.0
+      },
+      {
+        "ring_claims_per_month": 8.0,
+        "ring_density": 0.1,
+        "ring_shift": 1.0
+      },
+      {
+        "ring_claims_per_month": 8.0,
+        "ring_density": 0.5,
+        "ring_shift": 0.0
+      },
+      {
+        "ring_claims_per_month": 8.0,
+        "ring_density": 0.5,
+        "ring_shift": 1.0
+      },
+      {
+        "ring_claims_per_month": 8.0,
+        "ring_density": 0.9,
+        "ring_shift": 0.0
+      },
+      {
+        "ring_claims_per_month": 8.0,
+        "ring_density": 0.9,
+        "ring_shift": 1.0
+      },
+      {
+        "ring_claims_per_month": 16.0,
+        "ring_density": 0.1,
+        "ring_shift": 0.0
+      },
+      {
+        "ring_claims_per_month": 16.0,
+        "ring_density": 0.1,
+        "ring_shift": 1.0
+      },
+      {
+        "ring_claims_per_month": 16.0,
+        "ring_density": 0.5,
+        "ring_shift": 0.0
+      },
+      {
+        "ring_claims_per_month": 16.0,
+        "ring_density": 0.5,
+        "ring_shift": 1.0
+      },
+      {
+        "ring_claims_per_month": 16.0,
+        "ring_density": 0.9,
+        "ring_shift": 0.0
+      },
+      {
+        "ring_claims_per_month": 16.0,
+        "ring_density": 0.9,
+        "ring_shift": 1.0
+      }
+    ],
+    "generator_config": {
+      "n_patients": 6000,
+      "n_doctors": 300,
+      "n_hospitals": 40,
+      "n_regions": 5,
+      "n_specialties": 8,
+      "n_periods": 4,
+      "period_months": 6,
+      "legit_rate_mean": 3.0,
+      "legit_rate_shape": 1.5,
+      "p_regular": 0.85,
+      "isolated_rate": 0.03,
+      "isolated_shift": 2.0,
+      "ring_doctors": 4,
+      "ring_patients": 12,
+      "ring_shape": "block",
+      "rings_per_period": 4,
+      "persistent_rings": 0
+    },
+    "splits": {
+      "train": {
+        "world_seeds": [
+          2001,
+          2002,
+          2005,
+          2006,
+          2009,
+          2010,
+          2013,
+          2014,
+          2017,
+          2018,
+          2021,
+          2022,
+          2025,
+          2026,
+          2029,
+          2030,
+          2033,
+          2034,
+          2037,
+          2038,
+          2041,
+          2042,
+          2045,
+          2046,
+          2049,
+          2050,
+          2053,
+          2054,
+          2057,
+          2058,
+          2061,
+          2062,
+          2065,
+          2066,
+          2069,
+          2070
+        ],
+        "n_rows": 42448,
+        "n_providers": 10790,
+        "n_positive": 2298,
+        "sha256": "0ab6b94f58c96a8936a6d59683a750a30fc1dea9bf270d351533e5675567fd79"
+      },
+      "val": {
+        "world_seeds": [
+          2003,
+          2007,
+          2011,
+          2015,
+          2019,
+          2023,
+          2027,
+          2031,
+          2035,
+          2039,
+          2043,
+          2047,
+          2051,
+          2055,
+          2059,
+          2063,
+          2067,
+          2071
+        ],
+        "n_rows": 21232,
+        "n_providers": 5397,
+        "n_positive": 1148,
+        "sha256": "d2af102570a08cdc1d98f738f5c26cf3aa94be18395a25a3ecb42cc75b3afd23"
+      },
+      "test": {
+        "world_seeds": [
+          2004,
+          2008,
+          2012,
+          2016,
+          2020,
+          2024,
+          2028,
+          2032,
+          2036,
+          2040,
+          2044,
+          2048,
+          2052,
+          2056,
+          2060,
+          2064,
+          2068,
+          2072
+        ],
+        "n_rows": 21249,
+        "n_providers": 5398,
+        "n_positive": 1150,
+        "sha256": "ffd08606e8a4e1990ac33643aa1558921fb5c2df832ed940dcaaa76f9ba38ad6"
+      }
+    }
+  },
+  "metrics": {
+    "val": {
+      "n": 21232,
+      "n_positive": 1148,
+      "prevalence": 0.05406932931424265,
+      "average_precision": 0.8718640215649999,
+      "roc_auc": 0.9708983159232963,
+      "brier": 0.014376553822955294,
+      "precision": 0.8963414634146342,
+      "recall": 0.7682926829268293,
+      "f1": 0.827392120075047,
+      "budget_fraction": 0.05,
+      "precision_at_budget": 0.8502824858757062,
+      "recall_at_budget": 0.7865853658536586
+    },
+    "test": {
+      "n": 21249,
+      "n_positive": 1150,
+      "prevalence": 0.05412019389147724,
+      "average_precision": 0.8743294692203032,
+      "roc_auc": 0.9703388660911096,
+      "brier": 0.014542166846863347,
+      "precision": 0.8890010090817356,
+      "recall": 0.7660869565217391,
+      "f1": 0.8229799159271368,
+      "budget_fraction": 0.05,
+      "precision_at_budget": 0.8531073446327684,
+      "recall_at_budget": 0.7878260869565218
+    }
+  },
+  "ablation": [
+    {
+      "feature_set": "P+G (served)",
+      "features": [
+        "log_n_claims",
+        "log_n_patients",
+        "claims_per_patient",
+        "inpatient_share",
+        "mean_log_amount",
+        "std_log_amount",
+        "max_log_amount",
+        "amount_vs_specialty",
+        "mean_procedures",
+        "patient_mean_claims",
+        "patient_mean_age",
+        "patient_mean_chronic",
+        "log_n_coproviders",
+        "log_n_strong_coproviders",
+        "max_jaccard",
+        "shared_patient_share",
+        "mean_patient_degree"
+      ],
+      "hyperparameters": {
+        "learning_rate": 0.05,
+        "max_leaf_nodes": 15,
+        "min_samples_leaf": 20,
+        "l2_regularization": 1.0,
+        "max_iter": 300
+      },
+      "validation_average_precision": 0.8718640215649999,
+      "test_average_precision": 0.8743294692203032,
+      "test_roc_auc": 0.9703388660911096,
+      "test_average_precision_by_volume": {
+        "4": 0.6835200036796497,
+        "8": 0.9452544022044631,
+        "16": 0.9892314302495607
+      }
+    },
+    {
+      "feature_set": "P (aggregates only)",
+      "features": [
+        "log_n_claims",
+        "log_n_patients",
+        "claims_per_patient",
+        "inpatient_share",
+        "mean_log_amount",
+        "std_log_amount",
+        "max_log_amount",
+        "amount_vs_specialty",
+        "mean_procedures",
+        "patient_mean_claims",
+        "patient_mean_age",
+        "patient_mean_chronic"
+      ],
+      "hyperparameters": {
+        "learning_rate": 0.05,
+        "max_leaf_nodes": 15,
+        "min_samples_leaf": 20,
+        "l2_regularization": 0.0,
+        "max_iter": 300
+      },
+      "validation_average_precision": 0.8121934259601743,
+      "test_average_precision": 0.808531430060635,
+      "test_roc_auc": 0.9608924519281729,
+      "test_average_precision_by_volume": {
+        "4": 0.4980582850049081,
+        "8": 0.928415119100264,
+        "16": 0.9894355168124374
+      }
+    }
+  ],
+  "library_versions": {
+    "python": "3.12.16",
+    "numpy": "2.5.5",
+    "pandas": "3.1.2",
+    "scipy": "1.18.1",
+    "scikit-learn": "1.9.1"
+  },
+  "model_sha256": "0d4a320d05647e974c7667f89e86339a41370561e91310d7a09ae7f7e137e71f",
+  "reference_rows": 2000,
+  "examples": [
+    {
+      "provider_id": "w2064-d75-p1",
+      "description": "Held-out provider in an active ring",
+      "is_ring_member": true,
+      "features": {
+        "log_n_claims": 3.828641,
+        "log_n_patients": 2.772589,
+        "claims_per_patient": 3.0,
+        "inpatient_share": 0.088889,
+        "mean_log_amount": 6.9325,
+        "std_log_amount": 0.758727,
+        "max_log_amount": 9.022426,
+        "amount_vs_specialty": 0.40897,
+        "mean_procedures": 2.688889,
+        "patient_mean_claims": 7.2,
+        "patient_mean_age": 48.666667,
+        "patient_mean_chronic": 1.133333,
+        "log_n_coproviders": 2.484907,
+        "log_n_strong_coproviders": 1.94591,
+        "max_jaccard": 0.277778,
+        "shared_patient_share": 0.866667,
+        "mean_patient_degree": 2.733333
+      }
+    },
+    {
+      "provider_id": "w2048-d265-p1",
+      "description": "Held-out provider in an active ring",
+      "is_ring_member": true,
+      "features": {
+        "log_n_claims": 3.218876,
+        "log_n_patients": 2.70805,
+        "claims_per_patient": 1.714286,
+        "inpatient_share": 0.375,
+        "mean_log_amount": 7.100575,
+        "std_log_amount": 0.970657,
+        "max_log_amount": 8.950748,
+        "amount_vs_specialty": 0.441711,
+        "mean_procedures": 3.166667,
+        "patient_mean_claims": 3.785714,
+        "patient_mean_age": 52.571429,
+        "patient_mean_chronic": 1.642857,
+        "log_n_coproviders": 2.484907,
+        "log_n_strong_coproviders": 1.386294,
+        "max_jaccard": 0.173913,
+        "shared_patient_share": 0.714286,
+        "mean_patient_degree": 2.428571
+      }
+    },
+    {
+      "provider_id": "w2024-d41-p2",
+      "description": "Held-out provider not in a ring",
+      "is_ring_member": false,
+      "features": {
+        "log_n_claims": 3.367296,
+        "log_n_patients": 3.091042,
+        "claims_per_patient": 1.333333,
+        "inpatient_share": 0.0,
+        "mean_log_amount": 6.312765,
+        "std_log_amount": 0.792736,
+        "max_log_amount": 7.852023,
+        "amount_vs_specialty": -0.12554,
+        "mean_procedures": 1.928571,
+        "patient_mean_claims": 2.428571,
+        "patient_mean_age": 49.47619,
+        "patient_mean_chronic": 1.190476,
+        "log_n_coproviders": 2.833213,
+        "log_n_strong_coproviders": 1.386294,
+        "max_jaccard": 0.051282,
+        "shared_patient_share": 0.571429,
+        "mean_patient_degree": 1.904762
+      }
+    },
+    {
+      "provider_id": "w2020-d114-p3",
+      "description": "Held-out provider not in a ring",
+      "is_ring_member": false,
+      "features": {
+        "log_n_claims": 2.70805,
+        "log_n_patients": 2.397895,
+        "claims_per_patient": 1.4,
+        "inpatient_share": 0.142857,
+        "mean_log_amount": 7.346352,
+        "std_log_amount": 0.72628,
+        "max_log_amount": 8.712304,
+        "amount_vs_specialty": -0.010808,
+        "mean_procedures": 2.214286,
+        "patient_mean_claims": 2.7,
+        "patient_mean_age": 53.0,
+        "patient_mean_chronic": 1.3,
+        "log_n_coproviders": 2.397895,
+        "log_n_strong_coproviders": 0.0,
+        "max_jaccard": 0.1,
+        "shared_patient_share": 0.7,
+        "mean_patient_degree": 2.0
+      }
+    }
+  ]
+}

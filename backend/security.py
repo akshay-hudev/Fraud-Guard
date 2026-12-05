@@ -1,93 +1,114 @@
-"""
-Authentication & Security Module
-JWT-based authentication for FastAPI.
-"""
+"""API-key exchange for short-lived JWTs, bearer-token verification and per-client rate limiting."""
 
-from datetime import datetime, timedelta
-from typing import Optional
-from jose import JWTError, jwt
-from fastapi import Depends, HTTPException, status
-from fastapi.security import HTTPBearer, HTTPAuthorizationCredentials
-from pydantic import BaseModel
-from backend.config import get_settings
-import logging
+from __future__ import annotations
 
-logger = logging.getLogger(__name__)
-settings = get_settings()
+import hmac
+import threading
+import time
+import uuid
+from dataclasses import dataclass
+from typing import Annotated
 
-security = HTTPBearer()
+import jwt
+from fastapi import Depends, Request
+from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 
+from .config import Settings
+from .errors import APIError
 
-class TokenData(BaseModel):
-    api_key: Optional[str] = None
-    expires_at: Optional[datetime] = None
+ALGORITHM = "HS256"
+_bearer = HTTPBearer(auto_error=False)
 
 
-def create_access_token(api_key: str, expires_delta: Optional[timedelta] = None) -> str:
-    """Create JWT token."""
-    if expires_delta:
-        expire = datetime.utcnow() + expires_delta
-    else:
-        expire = datetime.utcnow() + timedelta(minutes=settings.access_token_expire_minutes)
-    
-    to_encode = {"api_key": api_key, "exp": expire}
-    encoded_jwt = jwt.encode(
-        to_encode, 
-        settings.jwt_secret, 
-        algorithm=settings.jwt_algorithm
-    )
-    return encoded_jwt
+@dataclass(frozen=True)
+class Principal:
+    client_id: str
 
 
-async def verify_api_key(credentials: HTTPAuthorizationCredentials = Depends(security)) -> TokenData:
-    """
-    Verify JWT token in Authorization header.
-    Expected header: Authorization: Bearer <token>
-    """
-    token = credentials.credentials
-    
+def client_for_key(settings: Settings, api_key: str) -> str | None:
+    """Constant-time comparison against every configured key."""
+    match = None
+    for key, client in settings.clients.items():
+        if hmac.compare_digest(key.encode(), api_key.encode()):
+            match = client
+    return match
+
+
+def issue_token(settings: Settings, client_id: str) -> str:
+    now = int(time.time())
+    claims = {
+        "sub": client_id,
+        "iat": now,
+        "nbf": now,
+        "exp": now + settings.jwt_ttl_minutes * 60,
+        "iss": settings.jwt_issuer,
+        "aud": settings.jwt_audience,
+        "jti": uuid.uuid4().hex,
+    }
+    return jwt.encode(claims, settings.jwt_secret.get_secret_value(), algorithm=ALGORITHM)
+
+
+def _unauthorized(message: str) -> APIError:
+    return APIError(401, "unauthorized", message, headers={"WWW-Authenticate": "Bearer"})
+
+
+def require_principal(
+    request: Request, credentials: Annotated[HTTPAuthorizationCredentials | None, Depends(_bearer)]
+) -> Principal:
+    if credentials is None or credentials.scheme.lower() != "bearer":
+        raise _unauthorized("Missing bearer token")
+    settings: Settings = request.app.state.settings
     try:
-        payload = jwt.decode(
-            token, 
-            settings.jwt_secret, 
-            algorithms=[settings.jwt_algorithm]
+        claims = jwt.decode(
+            credentials.credentials,
+            settings.jwt_secret.get_secret_value(),
+            algorithms=[ALGORITHM],
+            audience=settings.jwt_audience,
+            issuer=settings.jwt_issuer,
+            options={"require": ["exp", "iat", "sub", "iss", "aud"]},
         )
-        api_key: str = payload.get("api_key")
-        if api_key is None:
-            raise HTTPException(
-                status_code=status.HTTP_401_UNAUTHORIZED,
-                detail="Invalid credentials",
-            )
-        return TokenData(api_key=api_key)
-    except JWTError as e:
-        logger.error("JWT verification failed", extra={"error": str(e)})
-        raise HTTPException(
-            status_code=status.HTTP_401_UNAUTHORIZED,
-            detail="Could not validate credentials",
+    except jwt.ExpiredSignatureError as exc:
+        raise _unauthorized("Token expired") from exc
+    except jwt.InvalidTokenError as exc:
+        raise _unauthorized("Invalid token") from exc
+    if claims["sub"] not in settings.clients.values():
+        raise _unauthorized("Unknown client")  # key was revoked after the token was issued
+    return Principal(client_id=claims["sub"])
+
+
+class RateLimiter:
+    """Fixed one-minute windows per (bucket, client). In memory: correct for a single instance only."""
+
+    def __init__(self, window_seconds: float = 60.0) -> None:
+        self.window = window_seconds
+        self._counts: dict[tuple[str, str], tuple[float, int]] = {}
+        self._lock = threading.Lock()
+
+    def hit(self, bucket: str, client: str, limit: int) -> float | None:
+        """Count one request; return seconds until the window resets if the limit is exceeded."""
+        now = time.monotonic()
+        with self._lock:
+            if len(self._counts) > 10_000:
+                self._counts = {k: v for k, v in self._counts.items() if now - v[0] < self.window}
+            start, count = self._counts.get((bucket, client), (now, 0))
+            if now - start >= self.window:
+                start, count = now, 0
+            if count >= limit:
+                return self.window - (now - start)
+            self._counts[(bucket, client)] = (start, count + 1)
+            return None
+
+
+def enforce(request: Request, bucket: str, client: str, limit: int) -> None:
+    retry_after = request.app.state.rate_limiter.hit(bucket, client, limit)
+    if retry_after is not None:
+        raise APIError(
+            429,
+            "rate_limited",
+            f"Rate limit of {limit} requests per minute exceeded",
+            headers={"Retry-After": str(max(1, int(retry_after + 0.999)))},
         )
 
 
-# Predefined API keys for different tiers (in production, store in DB + hash)
-VALID_API_KEYS = {
-    "test_key_123": {"name": "Test User", "tier": "free"},
-    "prod_key_456": {"name": "Production User", "tier": "premium"},
-}
-
-
-def get_api_key_info(api_key: str) -> Optional[dict]:
-    """Look up API key metadata."""
-    return VALID_API_KEYS.get(api_key)
-
-
-class SecurityHeaders:
-    """CORS and security headers middleware."""
-    
-    @staticmethod
-    def get_headers() -> dict:
-        """Security headers for responses."""
-        return {
-            "X-Content-Type-Options": "nosniff",
-            "X-Frame-Options": "DENY",
-            "X-XSS-Protection": "1; mode=block",
-            "Strict-Transport-Security": "max-age=31536000; includeSubDomains",
-        }
+def client_ip(request: Request) -> str:
+    return request.client.host if request.client else "unknown"

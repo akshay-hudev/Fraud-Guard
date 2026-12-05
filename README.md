@@ -1,186 +1,247 @@
-# Health Insurance Fraud Detection
+# FraudGuard
 
-Production-style ML system for detecting fraudulent healthcare claims. The repo includes a leakage-safe training pipeline (tabular baselines + HGT-style GNN), a FastAPI scoring API, and a Streamlit dashboard. The API currently serves the Random Forest baseline model; GNN training is implemented for offline evaluation and comparison.
+[![CI](https://github.com/akshay-hudev/Fraud-Guard/actions/workflows/ci.yml/badge.svg)](https://github.com/akshay-hudev/Fraud-Guard/actions/workflows/ci.yml)
 
-## Research paper
+Healthcare-insurance fraud detection at the provider level: a research benchmark of 16 methods (gradient boosting
+with and without graph features, heterogeneous and fraud-specialised graph neural networks) and a small service that
+serves the benchmark's best practical model with SHAP explanations and input-drift monitoring.
 
-The manuscript `fraud_detection_paper.tex` reports results produced only by the `research/` package (controlled
-benchmark, 14 methods, real-data validation); see `research/README.md` to reproduce every table and figure and
-`verify.py` to check the result artifacts. The pre-remediation audit and the record of fixes are in
-`paper/research_audit.md` and `paper/remediation_log.md`. The demo app and the `training/` pipeline below are
-separate from the paper's results.
+**Live demo:** not deployed yet. The API is built for a Render free instance and the web app for Vercel; see
+[Deployment](#deployment).
 
-## Deploy free on Streamlit Community Cloud
+## The problem
 
-This branch can run the dashboard and FastAPI application together inside one
-Streamlit process. Docker and a separately hosted API are not required.
+Collusive fraud rings (a few providers billing a pool of recruited patients) leave traces in the claims network that
+no single claim shows. Graph neural networks are often proposed for this, but it is unclear when they beat tabular
+models. The research in this repository measures that, and the service puts the answer into practice: given one
+audit window of a provider's activity, how likely is it that the provider belongs to an active ring?
 
-1. Open [Streamlit Community Cloud](https://share.streamlit.io/) and connect GitHub.
-2. Create an app from `akshay-hudev/Fraud-Guard`.
-3. Select the `streamlit-deployment` branch.
-4. Set the entrypoint to `frontend/app.py`.
-5. In Advanced settings, select Python 3.12. No secrets are required for the demo.
-6. Deploy.
+## What the research found
 
-Community Cloud automatically uses `frontend/requirements.txt`, which excludes
-the offline PyTorch/GNN training stack. When `API_BASE` is unset, the dashboard
-uses the FastAPI application in-process. Set `API_BASE` explicitly to retain the
-split-service setup used by Docker or local development.
+From the manuscript (`fraud_detection_paper.tex`, under review at *Health Information Science and Systems*;
+reproduction steps in [`research/README.md`](research/README.md)):
 
-## Key capabilities
-- Synthetic dataset generator and temporal split preprocessing (no leakage).
-- Baseline models: Logistic Regression, Random Forest, Gradient Boosting.
-- Heterogeneous GNN (HGT-style) training and graph construction.
-- FastAPI backend with JWT auth, model registry, drift checks, Prometheus metrics, and audit logging.
-- Data quality monitoring, performance caching, interpretability, explainability, compliance, and resilience modules.
-- Streamlit UI for single-claim scoring, bulk upload, data quality, performance, and resilience views.
+- **Busy rings are easy.** At the default ring volume (ring patients filing 5.7 times the average), per-entity
+  aggregates alone reached average precision 0.89–0.92; graph features added up to 0.10 for dense rings.
+- **Graph features matter when rings bill little.** At 4–8 ring claims per month, aggregates fell to 0.05–0.42 while
+  engineered graph features reached 0.41–0.92 for denser rings.
+- **No pure GNN beat gradient boosting with graph features**, averaged over regimes (upper 95% limits ≤ 0.006) or for
+  other ring shapes. Pure GNNs trailed by 0.17–0.57 at low volume, also after a wider search; hybrids gained 0.01;
+  GNNs were 0.09–0.23 worse on isolated fraud.
+- **Leakage inflates results.** Letting ring members recur between training and test inflated performance by up to
+  0.60, so every comparison tests on unseen ring members (enforced by the validity tests in `research/tests`).
+- **On public provider-labelled data** (Kaggle, CC0), gradient boosting on provider aggregates was best (AP 0.704),
+  also for expert-flagged group fraud; graph features did not add to it there.
 
-## Repository layout
+## What is served, and why
+
+The served model is the paper's practical conclusion: **scikit-learn `HistGradientBoostingClassifier` on 12 provider
+aggregates plus 5 shared-patient graph features** (`fraudguard/features.py`), not a GNN. It is the model family that
+was never beaten, it needs no graph at inference time once the features are computed, and it runs in a 512 MB
+container with exact SHAP explanations (`shap.TreeExplainer`).
+
+**Training data is synthetic.** The public data used in the paper is not redistributed here, so
+`python -m fraudguard.training` trains on worlds from the paper's own benchmark generator
+(`research/synth/generator.py`): 72 worlds of 6,000 patients and 300 doctors over four six-month audit windows,
+drawn over 18 ring regimes (4/8/16 ring claims per month × ring density 0.1/0.5/0.9 × feature shift 0/1). The unit is a
+provider in one audit window; the label is membership of a ring active in that window. The split is **by world**, so
+test providers, patients and rings never occur in training. Hyperparameters are chosen on validation average
+precision from a 16-point grid; the decision threshold maximises F1 on validation. The run is deterministic (repeat
+runs give the same model SHA-256).
+
+Results of artifact `models/provider-gbm/1.0.0` on the test split (18 worlds, 21,249 provider-windows, 5.4% positive),
+copied from its `metadata.json`:
+
+| Metric | Value |
+|---|---|
+| Average precision | 0.874 (chance 0.054) |
+| ROC-AUC | 0.970 |
+| Precision / recall in the top 5% of scores | 0.853 / 0.788 |
+| Precision / recall at the threshold 0.388 | 0.889 / 0.766 |
+| Brier score | 0.0145 |
+
+| Test AP by ring claims per month | 4 | 8 | 16 | all |
+|---|---|---|---|---|
+| Aggregates + graph features (served) | 0.684 | 0.945 | 0.989 | 0.874 |
+| Aggregates only (same tuning) | 0.498 | 0.928 | 0.989 | 0.809 |
+
+The pattern matches the paper: the graph features earn their place on low-volume rings.
+
+## Architecture
+
+```mermaid
+flowchart LR
+  subgraph Offline
+    G["research/synth/generator.py<br/>synthetic worlds"] --> F["fraudguard/features.py<br/>provider aggregates + shared-patient graph features"]
+    F --> T["python -m fraudguard.training<br/>split by world, grid search, ablation"]
+    T --> A[("models/provider-gbm/1.0.0<br/>model.joblib · metadata.json · reference.csv")]
+  end
+  subgraph "API (Docker, Render)"
+    A --> S["FastAPI service<br/>checksum + version check at startup"]
+    S --> E["/v1/score · /v1/score/batch<br/>probability + SHAP"]
+    S --> D["/v1/drift<br/>PSI + KS vs training reference"]
+    S --> M["/v1/model · /health · /ready · /metrics"]
+  end
+  subgraph "Web (Next.js, Vercel)"
+    B["Browser"] --> P["/api/fraudguard/* route handler<br/>holds API key, caches JWT"]
+  end
+  P -- "Bearer JWT" --> S
 ```
-backend/            FastAPI app, auth, monitoring, compliance, resilience
-frontend/           Streamlit dashboard
-training/           Training module (data, models, scripts, notebooks)
-data/               Raw and processed datasets (generated)
-models/             Trained model artifacts for API runtime
-logs/               Metrics, comparisons, and reports
-figures/            Generated plots
-docker/             Dockerfiles and docker-compose
-tests/              Retraining and monitoring checks
-paper/              Paper notes and artifacts
-```
 
-Top-level scripts:
-- generate_dataset.py, run_pipeline.py, threshold_analysis.py, train_real_world.py
-- verify.py (checks expected outputs after running the pipeline)
+- **One feature definition.** `fraudguard/features.py` defines every feature once (name, group, bounds,
+  description). Training computes them, the API validates input against the same bounds, and the web form is generated
+  from the model card.
+- **Artifact integrity.** Loading verifies the model file's SHA-256 against `metadata.json`, the feature list and the
+  scikit-learn version that pickled it; any mismatch keeps `/ready` at 503 and scoring returns 503, never a fake score.
+- **Drift on disjoint windows.** The reference window is a 2,000-row sample of the training split stored with the
+  artifact; the current window is either an uploaded CSV or the most recent providers scored by the instance. Per
+  feature: PSI over reference deciles (≥ 0.10 moderate, ≥ 0.25 significant) and a Bonferroni-adjusted two-sample KS
+  test; a feature counts as drifted if its PSI is significant, or moderate with adjusted KS p < 0.01.
+- **No credential in the browser.** The web app calls its own route handler, which exchanges a server-side API key for
+  a 30-minute JWT and forwards an allowlist of five routes.
+
+## API
+
+| Method and path | Auth | Purpose |
+|---|---|---|
+| `POST /v1/auth/token` | API key in JSON body | Short-lived HS256 JWT |
+| `GET /v1/model` | Bearer | Model card (the artifact's metadata) |
+| `POST /v1/score` | Bearer | One provider: probability, decision, SHAP contributions |
+| `POST /v1/score/batch` | Bearer | CSV upload (≤ 2 MB, ≤ 5,000 rows), one score per row |
+| `GET /v1/drift` | Bearer | Drift of recent traffic (409 until 30 providers were scored) |
+| `POST /v1/drift` | Bearer | Drift of an uploaded window |
+| `GET /health`, `GET /ready` | none | Liveness; readiness (503 until the artifact is loaded and verified) |
+| `GET /metrics` | none | Prometheus counters and latency histograms |
+
+Errors always look like `{"error": {"code", "message", "request_id", "details"?}}` with a matching status (401, 409,
+413, 422, 429, 503, 500 without internals). Every response carries `X-Request-ID`, and every request is logged as one
+JSON line with method, route, status and duration. Interactive docs are at `/docs`.
+
+```bash
+TOKEN=$(curl -s -X POST localhost:8000/v1/auth/token -H 'Content-Type: application/json' \
+  -d '{"api_key": "<your key>"}' | python -c 'import json,sys; print(json.load(sys.stdin)["access_token"])')
+curl -s -X POST localhost:8000/v1/score/batch -H "Authorization: Bearer $TOKEN" \
+  -F file=@web/public/samples/providers_holdout.csv
+```
 
 ## Setup
-```bash
-python -m venv .venv
-# Windows: .venv\Scripts\activate
-# macOS/Linux: source .venv/bin/activate
-pip install -r requirements.txt
 
-# Optional: edit defaults
-copy .env.example .env
+Requirements: Python 3.12, Node 20.9+ (22 used in CI), Docker for the image.
+
+```bash
+python3.12 -m venv .venv && . .venv/bin/activate      # Windows: .venv\Scripts\activate
+pip install -r requirements/dev.txt
+cp .env.example .env                                   # then set JWT_SECRET and API_KEYS (see the comments)
+
+uvicorn backend.main:create_app --factory --port 8000  # API on :8000, docs at /docs
+
+cd web && cp .env.example .env.local                   # FRAUDGUARD_API_KEY = the key after "web:" in API_KEYS
+npm ci && npm run dev                                  # web app on :3000
 ```
 
-## Training and reproducibility
-Run from the repository root unless noted.
+Retrain the artifact (about 3 minutes on 4 cores; writes `models/provider-gbm/<version>/` and the sample CSVs):
 
-Full pipeline (data generation, preprocessing, baselines, optional GNN):
 ```bash
-python run_pipeline.py
-python run_pipeline.py --skip-gnn
-python run_pipeline.py --skip-generate
+python -m fraudguard.training --version 1.0.0 --samples web/public/samples
 ```
 
-Threshold sweep (writes logs/threshold_sweep.json and figures/threshold_sensitivity.png):
+Run the container exactly as it is deployed:
+
 ```bash
-python threshold_analysis.py
+docker build -t fraudguard-api .
+docker run --rm -p 8000:8000 --memory 512m --env-file .env fraudguard-api
 ```
 
-Kaggle provider fraud experiment (CSVs in `data/external/kaggle_provider_fraud/`; see `research/README.md`):
+### Environment variables
+
+API (`backend/config.py`; validated at startup, the process exits on any error):
+
+| Variable | Required | Default | Meaning |
+|---|---|---|---|
+| `JWT_SECRET` | yes | none | HMAC key for tokens, at least 32 characters |
+| `API_KEYS` | yes | none | Comma-separated `client:key` pairs, keys at least 24 characters |
+| `CORS_ORIGINS` | no | empty (no CORS) | Comma-separated explicit origins; `*` is rejected |
+| `MODEL_DIR` | no | `models/provider-gbm/1.0.0` | Artifact folder |
+| `JWT_TTL_MINUTES` | no | 30 | Token lifetime |
+| `MAX_UPLOAD_BYTES` / `MAX_BATCH_ROWS` | no | 2000000 / 5000 | Upload limits |
+| `DRIFT_WINDOW_SIZE` | no | 2000 | Recent providers kept for `GET /v1/drift` |
+| `RATE_LIMIT_TOKEN_PER_MINUTE` | no | 10 | Per client IP |
+| `RATE_LIMIT_SCORE_PER_MINUTE` / `RATE_LIMIT_UPLOAD_PER_MINUTE` | no | 120 / 20 | Per API client |
+| `LOG_LEVEL` | no | `INFO` | |
+| `METRICS_ENABLED` | no | `true` | Expose `/metrics` |
+
+Web (`web/.env.example`; server-side only, never sent to the browser):
+
+| Variable | Meaning |
+|---|---|
+| `FRAUDGUARD_API_URL` | Base URL of the API, e.g. `https://fraudguard-api.onrender.com` |
+| `FRAUDGUARD_API_KEY` | The key of a client listed in the API's `API_KEYS` |
+
+## Testing
+
 ```bash
-python train_real_world.py --stage tune
-python train_real_world.py --stage merge
-python train_real_world.py --stage eval
+ruff check . && ruff format --check . && mypy      # lint and types (blocking in CI)
+python -m pytest tests                              # 63 tests: API via TestClient, core, training smoke run
+python -m pytest research/tests                     # research validity tests (needs research/requirements.txt)
+cd web && npm run lint && npm run typecheck && npm run build
 ```
 
-Verify expected output files:
-```bash
-python verify.py
+`tests/test_api.py` exercises the app in process through FastAPI's `TestClient` (no live server): token exchange,
+expired / forged / revoked tokens, rate limits, CORS allowlist, validation of every boundary (JSON and CSV), SHAP
+additivity against the returned score, upload limits, drift on the held-out and shifted windows, readiness without a
+model and the JSON 500. `tests/test_training.py` trains a tiny model end to end and checks that the run is
+deterministic. CI (`.github/workflows/ci.yml`) runs these, the research validity tests, a container build that must
+refuse to start without secrets and must serve a batch and a drift request under a 512 MB limit, and the web build.
+
+## Deployment
+
+Nothing is deployed by this repository. The intended setup:
+
+- **API on Render** (free web service, runtime Docker, `Dockerfile` at the root, health check path `/ready`;
+  `render.yaml` describes it). Set `JWT_SECRET` (generated) and `API_KEYS=web:<random 32+ chars>`. Measured locally in
+  the image under `--memory 512m`: 135 MiB after startup, 137 MiB after batch, drift and 50 single-score requests;
+  single-provider requests with SHAP took 24 ms (median) and 55 ms (95th percentile) end to end on a laptop. A free
+  instance sleeps when idle, so the first request after a pause can take up to a minute; the web app says so.
+- **Web on Vercel** (root directory `web`, framework Next.js), with `FRAUDGUARD_API_URL` and `FRAUDGUARD_API_KEY` set
+  as server-side environment variables. The browser never calls the API directly, so `CORS_ORIGINS` can stay empty.
+
+## Repository layout
+
+```
+fraudguard/        features, training, artifact schema and loading, drift statistics (no torch)
+backend/           FastAPI service: config, auth and rate limits, errors, logging and metrics, routes
+web/               Next.js app (model card, scoring, batch, drift) with a server-side API proxy
+models/            versioned artifacts (provider-gbm/1.0.0)
+tests/             pytest suite for fraudguard and the API
+research/          the manuscript's code: synthetic benchmark, 16 methods, Kaggle validation, validity tests
+results/           every table, figure and run record behind the manuscript (with provenance)
+paper/             manuscript PDFs, the pre-submission audit, review-round analysis plans and run scripts
+data/raw/          the small legacy 2,100-claim dataset re-analysed in the manuscript
+training/          generator of data/raw (kept as its provenance)
 ```
 
-Notes:
-- GNN training requires PyTorch Geometric and related packages. The pipeline skips GNN if they are missing.
-- Training outputs are written to data/, models/, logs/, and figures/ in the repo root.
+The Streamlit dashboard, the earlier 70-endpoint demo API, the legacy training pipeline and the `logs/` and
+`archive/` dumps were removed from `main`; they remain available at the tag
+[`hiss-submission-v2`](https://github.com/akshay-hudev/Fraud-Guard/tree/hiss-submission-v2). `results/` stays on
+`main` because the manuscript's figures, `verify.py` and later research stages read it.
 
-## Run the API
-```bash
-uvicorn backend.main:app --reload --port 8000
-```
+## Limitations
 
-Get a token and make a prediction (default dev key is test_key_123 in backend/security.py):
-```bash
-curl -X POST "http://localhost:8000/token?api_key=test_key_123"
-
-curl -X POST "http://localhost:8000/predict" \
-  -H "Authorization: Bearer YOUR_TOKEN" \
-  -H "Content-Type: application/json" \
-  -d '{
-    "claim_id": "CLM_001",
-    "patient_id": "PAT_001",
-    "doctor_id": "DOC_001",
-    "hospital_id": "HOS_001",
-    "claim_amount": 15000,
-    "num_procedures": 3,
-    "days_in_hospital": 2,
-    "age": 45,
-    "gender": "M",
-    "insurance_type": "PPO",
-    "specialty": "Cardiology",
-    "explain": true
-  }'
-```
-
-API docs:
-- http://localhost:8000/docs
-- http://localhost:8000/redoc
-
-Prometheus metrics:
-- http://localhost:8000/metrics
-
-## Streamlit dashboard
-```bash
-streamlit run frontend/app.py --server.port 8501
-```
-
-Note: The API base URL is set in frontend/app.py. Update it if your API is not on localhost.
-
-## Configuration
-Environment variables are loaded from .env (see .env.example).
-
-Core settings:
-- DATABASE_URL: SQLAlchemy database URL (default uses SQLite in training/data/).
-- JWT_SECRET, JWT_ALGORITHM, ACCESS_TOKEN_EXPIRE_MINUTES: JWT settings.
-- LOG_LEVEL, LOG_FILE: structured logging configuration.
-- API_HOST, API_PORT, WORKERS, RELOAD: FastAPI server settings.
-- MODEL_DIR, DATA_DIR, PROCESSED_DATA_DIR: training/runtime data locations.
-- DRIFT_CHECK_INTERVAL_DAYS, DRIFT_THRESHOLD_KL_DIVERGENCE, DRIFT_THRESHOLD_JS_DIVERGENCE.
-- ENABLE_PROMETHEUS, PROMETHEUS_PORT.
-
-Runtime flags:
-- USE_INDUCTIVE_MODE=true|false (enables 2-hop subgraph inference path when graph artifacts exist).
-
-## Docker
-All-in-one container (API + frontend):
-```bash
-docker build -t health-fraud-detection .
-docker run -p 8000:8000 -p 8501:8501 health-fraud-detection
-```
-
-Compose (separate API and frontend images):
-```bash
-docker compose -f docker/docker-compose.yml up --build
-# Optional training profile
-# docker compose -f docker/docker-compose.yml --profile train up --build
-```
-
-## Tests
-Unit-style retraining checks:
-```bash
-pytest tests/test_retraining.py -v
-```
-
-Monitoring and prediction checks (require API running locally):
-```bash
-python tests/test_monitoring.py
-python tests/test_prediction_metrics.py
-```
-
-## Related docs
-- training/README.md
-- DEPLOYMENT_HF_SPACES.md
+- **The served model has only seen synthetic data.** Its metrics describe the benchmark generator, not real claims;
+  on the public data the paper found graph features did not help. Treat scores as a demonstration of the method.
+- **Features must be computed upstream.** The API scores provider feature vectors; turning raw claims into them is
+  done by `fraudguard.features.provider_features`, which this service does not expose as an endpoint.
+- **Ring membership only.** The label is collusive-ring membership; isolated upcoding by a single provider is a
+  different task the model was not trained for.
+- **Single instance state.** Rate limits and the recent-traffic drift window live in process memory: they reset on
+  restart and are per instance. A multi-instance deployment would need a shared store (for example Redis) and a
+  persisted feature log.
+- **Pickled model.** The artifact is a joblib pickle, loaded only after its checksum matches the committed metadata;
+  it is trusted code, not untrusted input.
+- **No alerting.** Drift is computed on request and written to the JSON log; nothing pages anyone or triggers
+  retraining.
 
 ## License
-MIT (see `LICENSE`).
+
+MIT (see `LICENSE`). The Kaggle data used in the paper is CC0 and is downloaded separately; the group-fraud flags
+from RDPGL are GPL-3.0 and are not redistributed.

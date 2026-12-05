@@ -61,6 +61,23 @@ def psi(expected: np.ndarray, actual: np.ndarray) -> float:
     return float(np.sum((actual - expected) * np.log(actual / expected)))
 
 
+def decile_edges(values: np.ndarray) -> np.ndarray:
+    """Inner decile edges, each moved halfway between the two distinct reference values around it.
+
+    Count features (``log1p`` of an integer) take few distinct values, so a raw quantile lands exactly
+    on one of them. Which bin that whole value then falls into depends on the last rounding digit: the
+    reference is stored as CSV with 8 significant digits, live features are full precision and uploads
+    have whatever precision the caller wrote, so identical populations used to show PSI above 0.5.
+    Midpoints are as far from both neighbours as possible, which makes binning insensitive to rounding.
+    """
+    distinct = np.unique(values)
+    if len(distinct) < 2:
+        return np.empty(0)
+    quantiles = np.quantile(values, np.linspace(0, 1, N_BINS + 1)[1:-1])
+    upper = np.clip(np.searchsorted(distinct, quantiles, side="right"), 1, len(distinct) - 1)
+    return np.unique((distinct[upper - 1] + distinct[upper]) / 2)
+
+
 class DriftReference:
     """Bin edges and reference proportions per feature, fixed once from the reference window."""
 
@@ -70,8 +87,7 @@ class DriftReference:
         self.features = features
         self.n_rows = len(reference)
         self._values = {f: reference[f].to_numpy(float) for f in features}
-        qs = np.linspace(0, 1, N_BINS + 1)[1:-1]
-        self._edges = {f: np.unique(np.quantile(v, qs)) for f, v in self._values.items()}
+        self._edges = {f: decile_edges(v) for f, v in self._values.items()}
         self._expected = {f: _proportions(v, self._edges[f]) for f, v in self._values.items()}
 
     def compare(self, current: pd.DataFrame) -> list[FeatureDrift]:

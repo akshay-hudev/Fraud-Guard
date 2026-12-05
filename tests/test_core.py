@@ -93,6 +93,17 @@ def test_drift_stable_for_same_distribution_and_flags_shift() -> None:
     assert not by_name["b"].drifted
 
 
+def test_psi_ignores_rounding_of_count_features() -> None:
+    # log1p of a count takes few distinct values. The stored reference has 8 significant digits, live
+    # features are full precision and uploaded CSVs often have 6; none of that is drift.
+    counts = np.log1p(np.random.default_rng(1).poisson(5, size=4000))
+    reference = DriftReference(pd.DataFrame({"a": [float(f"{v:.8g}") for v in counts]}), ["a"])
+    for digits in (17, 6):
+        (row,) = reference.compare(pd.DataFrame({"a": [float(f"{v:.{digits}g}") for v in counts[:1000]]}))
+        assert row.psi < 0.01
+        assert not row.drifted
+
+
 def test_drift_requires_enough_rows() -> None:
     reference = DriftReference(pd.DataFrame({"a": np.arange(100.0)}), ["a"])
     with pytest.raises(ValueError, match="at least"):

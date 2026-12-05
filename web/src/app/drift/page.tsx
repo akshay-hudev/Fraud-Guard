@@ -54,7 +54,9 @@ export default function DriftPage() {
           <a className="text-primary underline underline-offset-2" href={SAMPLE_SHIFTED} download>
             shifted population
           </a>{" "}
-          where patients file twice as many claims and upcoding is three times as common.
+          where patients file twice as many claims and upcoding is three times as common. The held-out window comes from a
+          world the model never saw; each synthetic world sets its own specialty prices, so absolute claim amounts can move
+          while the other features stay stable.
         </p>
       </header>
       <div className="grid gap-4 md:grid-cols-[2fr_1fr]">

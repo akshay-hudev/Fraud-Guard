@@ -329,7 +329,9 @@ def test_drift_upload_flags_shifted_window_only(client: TestClient, auth: dict[s
     assert holdout["reference"]["rows"] == 2000
     assert holdout["current"]["source"] == "uploaded window"
     assert len(holdout["features"]) == len(FEATURE_NAMES)
-    assert shifted["n_drifted"] > holdout["n_drifted"]
+    # A held-out world draws its own specialty price levels, so absolute amounts may move; nothing else should.
+    assert {f["feature"] for f in holdout["features"] if f["drifted"]} <= {"mean_log_amount"}
+    assert shifted["n_drifted"] >= 10
     by_name = {f["feature"]: f for f in shifted["features"]}
     # The shifted population files twice as many claims per patient.
     assert by_name["patient_mean_claims"]["drifted"] is True

@@ -18,6 +18,8 @@ from starlette.types import ASGIApp, Message, Receive, Scope, Send
 request_id_var: ContextVar[str] = ContextVar("request_id", default="-")
 _INCOMING_ID = re.compile(r"^[A-Za-z0-9._-]{1,64}$")
 _STANDARD_ATTRS = set(logging.makeLogRecord({}).__dict__) | {"message", "asctime"}
+# Platform health checks hit these every few seconds; log them at DEBUG so real traffic stays readable.
+_PROBE_PATHS = frozenset({"/health", "/ready"})
 
 logger = logging.getLogger("fraudguard.api")
 
@@ -124,7 +126,9 @@ class RequestContextMiddleware:
             self.metrics.requests.labels(scope["method"], route, str(status)).inc()
             self.metrics.latency.labels(scope["method"], route).observe(elapsed)
             client = scope.get("client")
-            logger.info(
+            quiet = scope["path"] in _PROBE_PATHS and status < 400
+            logger.log(
+                logging.DEBUG if quiet else logging.INFO,
                 "request",
                 extra={
                     "method": scope["method"],

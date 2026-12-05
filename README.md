@@ -181,7 +181,7 @@ Web (`web/.env.example`; server-side only, never sent to the browser):
 
 ```bash
 ruff check . && ruff format --check . && mypy      # lint and types (blocking in CI)
-python -m pytest tests                              # 62 tests: API via TestClient, core, training smoke run
+python -m pytest tests                              # 63 tests: API via TestClient, core, training smoke run
 python -m pytest research/tests                     # research validity tests (needs research/requirements.txt)
 cd web && npm run lint && npm run typecheck && npm run build
 ```

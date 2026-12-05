@@ -1,6 +1,6 @@
 """Train the served provider model and write a versioned artifact.
 
-    python -m fraudguard.training --version 1.0.0            # full run (about 2 minutes on 4 cores)
+    python -m fraudguard.training --version 1.0.0            # full run (about 3 minutes on 4 cores)
     python -m fraudguard.training --smoke --out /tmp/models  # tiny configuration for tests
 
 Data: synthetic worlds from the research benchmark generator

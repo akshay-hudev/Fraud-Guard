@@ -14,6 +14,8 @@ import { api, ApiError, uploadCsv, type BatchResponse, type ScoreResponse } from
 import { SAMPLE_HOLDOUT } from "@/lib/site";
 
 const PAGE = 50;
+// Same rule as the API's provider_id field; batch uploads accept any text, single scores do not.
+const PROVIDER_ID = /^[A-Za-z0-9._:-]{1,64}$/;
 
 export default function BatchPage() {
   const { card } = useModelCard();
@@ -26,12 +28,14 @@ export default function BatchPage() {
   const [limit, setLimit] = useState(PAGE);
   const [explained, setExplained] = useState<{ row: number; result: ScoreResponse } | null>(null);
   const [explainError, setExplainError] = useState<ApiError | null>(null);
+  const [explaining, setExplaining] = useState<number | null>(null);
 
   const upload = async (file: File) => {
     setBusy(true);
     setError(null);
     setResult(null);
     setExplained(null);
+    setExplainError(null);
     setLimit(PAGE);
     try {
       const [scored, parsed] = await Promise.all([uploadCsv<BatchResponse>("score/batch", file), parseRows(file)]);
@@ -53,17 +57,22 @@ export default function BatchPage() {
   const explain = async (row: number) => {
     if (!rows || !card) return;
     setExplainError(null);
+    setExplained(null);
+    setExplaining(row);
     const source = rows[row - 1];
     const features = Object.fromEntries(card.features.map((f) => [f.name, Number(source[f.name])]));
+    const providerId = PROVIDER_ID.test(source.provider_id ?? "") ? source.provider_id : null;
     try {
       const scored = await api<ScoreResponse>("score", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ provider_id: source.provider_id || null, features }),
+        body: JSON.stringify({ provider_id: providerId, features }),
       });
       setExplained({ row, result: scored });
     } catch (exc) {
       setExplainError(exc instanceof ApiError ? exc : new ApiError(0, "error", String(exc)));
+    } finally {
+      setExplaining(null);
     }
   };
 
@@ -139,7 +148,7 @@ export default function BatchPage() {
                       </TableCell>
                       <TableCell className="text-right">
                         {rows && card && (
-                          <Button variant="ghost" size="sm" onClick={() => explain(r.row)}>
+                          <Button variant="ghost" size="sm" disabled={explaining !== null} onClick={() => explain(r.row)}>
                             Explain<span className="sr-only"> row {r.row}</span>
                           </Button>
                         )}
@@ -157,13 +166,15 @@ export default function BatchPage() {
           </Card>
           <Card className="lg:sticky lg:top-6">
             <CardHeader>
-              <CardTitle>{explained ? `Row ${explained.row}` : "Explanation"}</CardTitle>
+              <CardTitle>{explained ? `Row ${explained.row}` : explaining ? `Row ${explaining}` : "Explanation"}</CardTitle>
             </CardHeader>
             <CardContent aria-live="polite">
               {explainError && <ErrorAlert error={explainError} />}
-              {explained ? (
+              {explaining !== null ? (
+                <Pending label="Explaining the row." />
+              ) : explained ? (
                 <ScoreResult result={explained.result} />
-              ) : (
+              ) : explainError ? null : (
                 <p className="text-muted-foreground text-sm">
                   {rows ? "Choose Explain on a row to see its SHAP explanation." : "Explanations need an unquoted CSV such as the sample."}
                 </p>

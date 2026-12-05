@@ -6,8 +6,9 @@ Healthcare-insurance fraud detection at the provider level: a research benchmark
 with and without graph features, heterogeneous and fraud-specialised graph neural networks) and a small service that
 serves the benchmark's best practical model with SHAP explanations and input-drift monitoring.
 
-**Live demo:** not deployed yet. The API is built for a Render free instance and the web app for Vercel; see
-[Deployment](#deployment).
+**Live demo:** [fraudguard-mu.vercel.app](https://fraudguard-mu.vercel.app) (web app) · API at
+[fraudguard-api-wmjp.onrender.com/docs](https://fraudguard-api-wmjp.onrender.com/docs). The API runs on a free
+instance that sleeps when idle, so the first request after a pause can take up to a minute.
 
 ## The problem
 
@@ -165,10 +166,11 @@ API (`backend/config.py`; validated at startup, the process exits on any error):
 | `JWT_TTL_MINUTES` | no | 30 | Token lifetime |
 | `MAX_UPLOAD_BYTES` / `MAX_BATCH_ROWS` | no | 2000000 / 5000 | Upload limits |
 | `DRIFT_WINDOW_SIZE` | no | 2000 | Recent providers kept for `GET /v1/drift` |
-| `RATE_LIMIT_TOKEN_PER_MINUTE` | no | 10 | Per client IP |
+| `RATE_LIMIT_TOKEN_PER_MINUTE` | no | 10 | Per client IP (behind a proxy, see `FORWARDED_ALLOW_IPS`) |
 | `RATE_LIMIT_SCORE_PER_MINUTE` / `RATE_LIMIT_UPLOAD_PER_MINUTE` | no | 120 / 20 | Per API client |
 | `LOG_LEVEL` | no | `INFO` | |
 | `METRICS_ENABLED` | no | `true` | Expose `/metrics` |
+| `FORWARDED_ALLOW_IPS` | no | `127.0.0.1` | Read by uvicorn: proxies whose `X-Forwarded-For` is trusted for the client IP |
 
 Web (`web/.env.example`; server-side only, never sent to the browser):
 
@@ -195,15 +197,20 @@ refuse to start without secrets and must serve a batch and a drift request under
 
 ## Deployment
 
-Nothing is deployed by this repository. The intended setup:
+Both parts deploy from `main` (links at the top):
 
-- **API on Render** (free web service, runtime Docker, `Dockerfile` at the root, health check path `/ready`;
-  `render.yaml` describes it). Set `JWT_SECRET` (generated) and `API_KEYS=web:<random 32+ chars>`. Measured locally in
+- **API on Render** (free web service in Virginia, runtime Docker, `Dockerfile` at the root, health check path
+  `/ready`; `render.yaml` describes it). Set `JWT_SECRET` (generated), `API_KEYS=web:<random 32+ chars>` and
+  `FORWARDED_ALLOW_IPS` to the proxies in front of the app (Render's internal `10.0.0.0/8`, `127.0.0.1` and
+  Cloudflare's published ranges, listed in `render.yaml`), so rate limits and logs see the caller's IP rather than a
+  proxy's; a client-supplied `X-Forwarded-For` entry is ignored. On the free instance after a batch, a drift check and single scores: 141 MiB
+  memory; single-provider requests with SHAP took 7-8 ms in the service. Measured locally in
   the image under `--memory 512m`: 135 MiB after startup, 137 MiB after batch, drift and 50 single-score requests;
   single-provider requests with SHAP took 24 ms (median) and 55 ms (95th percentile) end to end on a laptop. A free
   instance sleeps when idle, so the first request after a pause can take up to a minute; the web app says so.
-- **Web on Vercel** (root directory `web`, framework Next.js), with `FRAUDGUARD_API_URL` and `FRAUDGUARD_API_KEY` set
-  as server-side environment variables. The browser never calls the API directly, so `CORS_ORIGINS` can stay empty.
+- **Web on Vercel** (root directory `web`, framework Next.js, functions in `iad1` next to the API), with
+  `FRAUDGUARD_API_URL` and `FRAUDGUARD_API_KEY` set as server-side environment variables. The browser never calls the
+  API directly, so `CORS_ORIGINS` can stay empty.
 
 ## Repository layout
 
@@ -235,7 +242,7 @@ The Streamlit dashboard, the earlier 70-endpoint demo API, the legacy training p
   different task the model was not trained for.
 - **Single instance state.** Rate limits and the recent-traffic drift window live in process memory: they reset on
   restart and are per instance. A multi-instance deployment would need a shared store (for example Redis) and a
-  persisted feature log.
+  persisted feature log. All visitors of the web app share its one API client, and so its rate limits.
 - **Pickled model.** The artifact is a joblib pickle, loaded only after its checksum matches the committed metadata;
   it is trusted code, not untrusted input.
 - **No alerting.** Drift is computed on request and written to the JSON log; nothing pages anyone or triggers

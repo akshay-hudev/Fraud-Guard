@@ -179,13 +179,15 @@ def _drift_response(service: ModelService, current: Any, source: str) -> DriftRe
         rows = service.drift(current)
     except ValueError as exc:
         raise APIError(422, "insufficient_data", str(exc)) from exc
+    drifted = [r.feature for r in rows if r.drifted]
+    logger.info("drift computed", extra={"source": source, "rows": len(current), "drifted_features": drifted})
     return DriftResponse(
         model_version=service.version,
         reference=WindowInfo(
             source=f"training split sample of artifact {service.version}", rows=service.drift_reference.n_rows
         ),
         current=WindowInfo(source=source, rows=len(current)),
-        n_drifted=sum(r.drifted for r in rows),
+        n_drifted=len(drifted),
         rule=DRIFT_RULE,
         features=[FeatureDriftOut(**asdict(r)) for r in rows],
     )

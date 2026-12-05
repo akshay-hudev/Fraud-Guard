@@ -81,6 +81,10 @@ jobs:
             -d "{\"api_key\": \"$KEY\"}" | python -c 'import json,sys; print(json.load(sys.stdin)["access_token"])')
           curl -fsS localhost:8000/v1/model -H "Authorization: Bearer $TOKEN" \
             | python -c 'import json,sys; m=json.load(sys.stdin); print(m["version"], m["metrics"]["test"]["average_precision"])'
+          curl -fsS localhost:8000/v1/model -H "Authorization: Bearer $TOKEN" \
+            | python -c 'import json,sys; e=json.load(sys.stdin)["examples"][0]; print(json.dumps({"features": e["features"]}))' > one.json
+          curl -fsS -X POST localhost:8000/v1/score -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/json' \
+            -d @one.json | python -c 'import json,sys; r=json.load(sys.stdin); print(r["score"], r["flagged"], len(r["explanation"]["contributions"]))'
           curl -fsS -X POST localhost:8000/v1/score/batch -H "Authorization: Bearer $TOKEN" \
             -F file=@web/public/samples/providers_holdout.csv | python -c 'import json,sys; b=json.load(sys.stdin); print(b["n_rows"], b["n_flagged"])'
           curl -fsS -X POST localhost:8000/v1/drift -H "Authorization: Bearer $TOKEN" \
